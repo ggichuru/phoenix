@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Phoenix</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 4rem auto; max-width: 42rem; padding: 0 1.2rem; color: #1a1a1a; }
+  h1 { font-size: 2rem; }
+  pre { background: #f4f4f2; padding: .8rem 1rem; border-radius: 8px; overflow-x: auto; }
+  a { color: #b5651d; }
+  @media (prefers-color-scheme: dark) { body { background:#141414; color:#e8e8e8 } pre{background:#222} }
+</style>
+<h1>🔥 Phoenix</h1>
+<p>Your host is up and monitored. To put one of your services on the public internet
+   with a real HTTPS URL — no port-forwarding, works behind CGNAT:</p>
+<pre>./scripts/funnel-sidecar.sh myapp host.docker.internal:8080</pre>
+<p>It prints a public URL like <code>https://myapp-fe.your-tailnet.ts.net</code>.</p>
+<p>Full walkthrough: <a href="https://github.com/ggichuru/phoenix/blob/main/docs/FUNNEL-TUTORIAL.md">the funnel tutorial</a>.</p>
+<hr>
+<p><small>Local dashboards: <a href="http://localhost:3001">Uptime Kuma</a> ·
+   <a href="http://localhost:8080">ntfy</a></small></p>

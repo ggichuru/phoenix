@@ -1,0 +1,10 @@
+[Unit]
+Description=Phoenix sidecar funnel watchdog
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+# Edit WorkingDirectory to wherever you cloned phoenix.
+WorkingDirectory=/opt/phoenix
+ExecStart=/opt/phoenix/scripts/sidecar-watchdog.sh

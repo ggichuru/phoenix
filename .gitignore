@@ -1,0 +1,9 @@
+secrets/*
+!secrets/.gitkeep
+sidecar-configs/*
+!sidecar-configs/.gitkeep
+.env
+*.authkey
+*.token
+.phoenix/
+state/

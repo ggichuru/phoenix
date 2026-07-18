@@ -1,0 +1,36 @@
+name: phoenix
+
+# Slim, self-contained monitoring + landing stack. No render pipeline, no GPU,
+# no inference. Ports bind to localhost only — expose them publicly with the
+# funnel scripts (see docs/FUNNEL-TUTORIAL.md), never by opening a firewall port.
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    restart: unless-stopped
+    volumes:
+      - kuma-data:/app/data
+    ports:
+      - "127.0.0.1:3001:3001"
+
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    restart: unless-stopped
+    command: ["serve"]
+    environment:
+      - NTFY_BASE_URL=http://localhost:8080
+    volumes:
+      - ntfy-data:/var/lib/ntfy
+    ports:
+      - "127.0.0.1:8080:80"
+
+  homepage:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./homepage:/usr/share/caddy:ro
+    ports:
+      - "127.0.0.1:8088:80"
+
+volumes:
+  kuma-data:
+  ntfy-data:

@@ -1,0 +1,19 @@
+# Single-origin proxy pattern.
+# Funnel has only 3 public ports per node (443/8443/10000). Instead of burning
+# one slot per service, funnel ONE port at this proxy and path-route to each app.
+#
+#   1. copy this to Caddyfile and edit the routes
+#   2. run caddy on the host (or in a container) listening on :8081
+#   3. ./scripts/funnel-app.sh 8081 --port 443
+#   -> everything is public under https://<node>.<tailnet>.ts.net/<path>
+:8081 {
+	handle_path /kuma/* {
+		reverse_proxy 127.0.0.1:3001
+	}
+	handle_path /ntfy/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8088
+	}
+}
