@@ -1,179 +1,255 @@
 # Put your service on the public internet — the Phoenix funnel tutorial
 
-Zero to a public HTTPS URL in about 15 minutes. Every step is a real command you
-can paste. No port-forwarding, no static IP, and it works even behind CGNAT (the
-carrier-grade NAT most home/mobile ISPs put you behind).
+Go from nothing to a public HTTPS URL in about 15 minutes. Every step is a real command
+or a specific click. No port-forwarding, no static IP — and it works even behind CGNAT
+(the carrier-grade NAT most home and mobile ISPs put you behind).
 
-## What you'll have at the end
-
-A service running on your Linux host, reachable from anywhere at a URL like:
+**What you'll have at the end:** a service on your Linux host, reachable from anywhere at
 
 ```
 https://myapp-fe.your-tailnet.ts.net
 ```
 
-## What Tailscale Funnel is (30 seconds)
+---
 
-Tailscale builds a private network (a "tailnet") between your devices. **Funnel**
-is the feature that takes one service on one of your tailnet nodes and publishes it
-to the *public* internet over HTTPS — Tailscale terminates TLS and relays traffic in,
-so you never open a firewall port or expose your IP. That's why it works behind CGNAT.
+## How it works (read this once — 30 seconds)
 
-Funnel has one quirk worth knowing up front: **each node gets only 3 public ports —
-443, 8443, 10000 — and HTTPS only.** Phoenix gives you two ways to work with that
-(see steps 5 and 7).
+Tailscale builds a private network (a "tailnet") between your machines. **Funnel** is the
+Tailscale feature that takes one service on one tailnet node and publishes it to the
+*public* internet over HTTPS: Tailscale terminates TLS and relays traffic inward, so you
+never open a firewall port or expose your IP. That's why it works behind CGNAT.
+
+Two things about Funnel to know up front:
+
+1. **Only 3 public ports exist per node — 443, 8443, 10000 — HTTPS only.** Step 7 shows
+   how to host many services anyway.
+2. **Tagged nodes must be granted Funnel in your ACL.** Phoenix's recommended path runs
+   each service as its own *tagged* node, so **Step 3 (grant Funnel to your tag) is
+   required, not optional.** Skip it and `tailscale funnel` just hangs.
 
 ---
 
-## What you need
+## Before you start — checklist
 
-- A **Linux host** (any distro with `systemd` + Docker — a VPS, a Pi, a mini-PC, a workstation).
-- **Docker + Docker Compose v2** (`docker compose version` should print something).
-- A **free Tailscale account** — https://login.tailscale.com/start.
-- This repo cloned on the host:
-  ```bash
-  git clone https://github.com/ggichuru/phoenix.git ~/phoenix
-  cd ~/phoenix
-  ./setup.sh        # brings up the local monitoring + landing stack
-  ```
+- [ ] A **Linux host** with `systemd` and **Docker + Docker Compose v2**
+      (`docker compose version` should print a version).
+- [ ] A **free Tailscale account** — sign up at https://login.tailscale.com/start.
+- [ ] Admin access to your Tailscale **admin console** (https://login.tailscale.com/admin).
+- [ ] Phoenix cloned on the host:
+      ```bash
+      git clone https://github.com/ggichuru/phoenix.git ~/phoenix
+      cd ~/phoenix
+      ./setup.sh        # optional: brings up the local monitoring + landing stack
+      ```
+
+The steps below are **in order**. Do them once; after that, exposing a new service is a
+single command (Step 6).
 
 ---
 
 ## Step 1 — Install Tailscale and join your tailnet
+
+On the host:
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up
 ```
 
-Follow the printed login URL to authenticate the machine. Confirm it joined:
+Open the printed login URL to authenticate the machine, then confirm it joined:
 
 ```bash
 tailscale status
 ```
 
-You should see this host listed. Note the tailnet suffix in the output (something
-like `tailXXXX.ts.net`) — that's your `<your-tailnet>`.
+You should see this host in the list. In that output, note your **tailnet name** — it
+looks like `tail1a2b3c.ts.net`. That's your `your-tailnet` in every URL below.
 
 ---
 
-## Step 2 — Turn on Funnel + HTTPS for your tailnet
+## Step 2 — Enable HTTPS for your tailnet (admin console)
 
-These are one-time toggles in the Tailscale **admin console** (https://login.tailscale.com/admin).
+Funnel is HTTPS-only, so your nodes need to be able to get certificates. In the admin
+console (https://login.tailscale.com/admin):
 
-1. **DNS → enable MagicDNS.**
-2. **DNS → enable HTTPS Certificates.** (Funnel is HTTPS-only; this lets your nodes get certs.)
-3. **DNS → Funnel:** make sure Funnel is available for your tailnet (it is, by default, on the free plan).
+1. Go to **DNS**.
+2. Turn on **MagicDNS**.
+3. Turn on **HTTPS Certificates**.
 
-That's all most people need. If your funnel node is **tagged** (Phoenix tags sidecar
-nodes with `tag:phoenix` — see step 4), do the extra one-time ACL grant in step 7's
-note, or run `./scripts/funnel-app.sh enable-acl`.
+That's it for this step — two toggles.
 
 ---
 
-## Step 3 — Configure Phoenix
+## Step 3 — Grant Funnel to your tag (required)
 
-```bash
-cp .env.example .env   # setup.sh already did this if you ran it
+Phoenix runs each exposed service as its own **tagged** Tailscale node (default tag:
+`tag:phoenix`). Tailscale excludes tagged nodes from Funnel unless your **ACL policy**
+says otherwise — so you grant it once here.
+
+In the admin console go to **Access Controls** and edit the policy so it contains a
+`tagOwners` entry for your tag and a `nodeAttrs` grant giving that tag the `funnel`
+attribute. Add these (merge into whatever is already there):
+
+```jsonc
+{
+  // ... your existing policy ...
+
+  "tagOwners": {
+    "tag:phoenix": ["autogroup:admin"]
+  },
+
+  "nodeAttrs": [
+    // lets your tagged funnel nodes use Funnel
+    { "target": ["tag:phoenix"], "attr": ["funnel"] }
+  ]
+}
 ```
 
-Open `.env` and set:
+Save. (If you'd rather not hand-edit the ACL, after Step 4 you can run
+`./scripts/funnel-app.sh enable-acl`, which adds this grant for you via an OAuth client
+and backs up your policy first — see Step 4's advanced note.)
 
-- `TS_TAG` — the ACL tag Phoenix gives funnel nodes. Default `tag:phoenix` is fine;
-  just make sure it exists in your ACL (step 4).
-- `TS_TAILNET` — leave blank to auto-detect, or paste your `tailXXXX.ts.net`.
+> Using a different tag? Set `TS_TAG` in `.env` (Step 5) to match, and use that tag name
+> everywhere in this step and Step 4.
 
 ---
 
-## Step 4 — Get your Tailscale auth (the easy way)
+## Step 4 — Get a Tailscale auth key
 
-The SSH-safe funnel path (step 5) runs each service as its own little Tailscale node
-inside a container, so it needs an **auth key** to join your tailnet.
+Each Phoenix service-node needs an **auth key** to join your tailnet.
 
-**Easy path — a reusable auth key (one console step):**
+**Easy path — a reusable key (recommended):**
 
 1. Admin console → **Settings → Keys → Generate auth key**.
-2. Check **Reusable** and **Ephemeral**. Under **Tags**, add `tag:phoenix`
-   (create the tag first if prompted: **Access Controls**, add to `tagOwners`, e.g.
-   `"tag:phoenix": ["autogroup:admin"]`).
-3. Copy the key (starts `tskey-auth-…`) and paste it into a file:
+2. Turn on **Reusable** and **Ephemeral**.
+3. Under **Tags**, select **`tag:phoenix`** (it exists now because you added it in Step 3).
+4. Generate, copy the key (it starts `tskey-auth-…`), and save it on the host:
    ```bash
    printf '%s' 'tskey-auth-XXXXXXXX' > secrets/tailscale-authkey
    chmod 600 secrets/tailscale-authkey
    ```
 
-That's it — Phoenix reads that file automatically.
+Phoenix reads that file automatically. Done.
 
-> **Advanced path — an OAuth client (auto-rotating keys).** If you'd rather not paste
-> a long-lived key, create an OAuth client (Settings → OAuth clients, scope
-> `devices:core` with tag `tag:phoenix`) and drop it in `secrets/tailscale-oauth.env`:
+> **Advanced path — an OAuth client (keys auto-rotate).** Instead of a stored key, create
+> an OAuth client (Settings → **OAuth clients**, scope **`devices:core`**, tag
+> `tag:phoenix`) and save it as `secrets/tailscale-oauth.env`:
 > ```
 > TS_OAUTH_CLIENT_ID=...
 > TS_OAUTH_CLIENT_SECRET=...
 > ```
-> Phoenix mints a fresh ephemeral key per deploy. If both files exist, the pasted
-> key wins.
+> Phoenix then mints a fresh ephemeral key on each deploy. With an OAuth client present you
+> can also run `./scripts/funnel-app.sh enable-acl` to do Step 3 automatically. If both the
+> key file and the OAuth file exist, the pasted key wins.
 
 ---
 
-## Step 5 — Expose your first service (SSH-safe)
+## Step 5 — Point Phoenix at your tailnet (optional)
 
-Say you have something listening on host port 8080 (if not, start a throwaway one:
-`docker run -d -p 8080:80 nginx` — `-p` publishes it on `0.0.0.0:8080`). Expose it:
+`setup.sh` already copied `.env.example` to `.env`. You usually don't need to touch it —
+Phoenix auto-detects your tailnet. Open `.env` only if you want to:
+
+- `TS_TAG` — change the funnel tag (default `tag:phoenix`; must match Steps 3–4).
+- `TS_TAILNET` — pin your `tailXXXX.ts.net` instead of auto-detecting.
+
+---
+
+## Step 6 — Expose your service (bring up a sidecar)
+
+The command is always the same shape:
 
 ```bash
+./scripts/funnel-sidecar.sh <name> <target> [--network <docker-net>]
+```
+
+- `<name>` — any label; it becomes the node `myapp-fe` and the URL
+  `https://<name>-fe.your-tailnet.ts.net`.
+- `<target>` — **where your app actually listens.** This is the one thing people get
+  wrong, so pick the right case below.
+
+The sidecar runs in **its own container**, so `127.0.0.1`/`localhost` in `<target>` would
+mean *the sidecar itself*, not your machine. Use one of these two forms instead.
+
+### Case A — your app runs on a host port (a "localhost app")
+
+This covers anything reachable on the host as `localhost:PORT` — a plain process
+(`node server.js`, `python -m http.server 8080`, a systemd service) **or** a container you
+started with `-p 8080:80` (which publishes on `0.0.0.0:8080`).
+
+```bash
+# no app handy? start a throwaway one first:
+docker run -d -p 8080:80 nginx
+
+# expose it — use host.docker.internal, NOT 127.0.0.1:
 ./scripts/funnel-sidecar.sh myapp host.docker.internal:8080
 ```
 
-> **Pick the target the sidecar can actually reach.** The sidecar runs in its own
-> container, so `127.0.0.1` would mean *itself*, not your host. Two working forms:
-> - **Host port** (published with `-p`, i.e. bound to `0.0.0.0`): use
->   `host.docker.internal:<port>` (Phoenix wires the host gateway in for you).
-> - **A container on a docker network:** put the sidecar on the same network and target
->   the container name — `funnel-sidecar.sh myapp myapp-web:3000 --network my-net`.
+Phoenix wires the host gateway into the sidecar for you, so `host.docker.internal:8080`
+reaches your host's port 8080.
 
-It prints your public URL:
+> One caveat: the app must listen on `0.0.0.0` (all interfaces), not only `127.0.0.1`.
+> A `-p` published container already does. A bare process bound strictly to `127.0.0.1`
+> won't be reachable — restart it on `0.0.0.0`, or use Case B.
+
+### Case B — your app runs as a container on a docker network
+
+Put the sidecar **on the same docker network** and target the app by its **container
+name** and its **internal** port (the port inside the container, not a `-p` mapping):
+
+```bash
+# example: an app container named "myapp-web" listening on 3000, on network "my-net"
+./scripts/funnel-sidecar.sh myapp myapp-web:3000 --network my-net
+```
+
+Find the network with `docker inspect -f '{{json .NetworkSettings.Networks}}' myapp-web`,
+or `docker network ls`. This is the most robust option for Docker/Compose apps — no host
+ports involved at all.
+
+### It prints your public URL
 
 ```
 [sidecar] URL: https://myapp-fe.your-tailnet.ts.net
 [sidecar] recover anytime with:  docker restart myapp-tailscale-sidecar   (does NOT drop host SSH)
 ```
 
-**Why "SSH-safe"?** This path runs a dedicated `tailscale/tailscale` container that
-joins your tailnet as its own node (`myapp-fe`) and funnels on 443. It **never touches
-your host's tailscaled**, so a bad funnel can never knock you off your own SSH session.
-Recovery is just `docker restart`. This is the recommended default.
+**Why this is the recommended path (SSH-safe):** the sidecar is a dedicated
+`tailscale/tailscale` container that joins your tailnet as its own node and funnels on 443.
+It **never touches your host's Tailscale daemon**, so a broken funnel can't knock you off
+your own SSH session. Recovery is just `docker restart`.
 
-List and tear down your sidecars:
+### Manage your sidecars
 
 ```bash
-./scripts/funnel-sidecar.sh list
-./scripts/funnel-sidecar.sh off myapp
+./scripts/funnel-sidecar.sh list        # what's exposed right now
+./scripts/funnel-sidecar.sh off myapp   # take one down
 ```
 
 ---
 
-## Step 6 — Verify from the outside
+## Step 7 — Verify from the outside (the real proof)
 
-This is the real proof — check it from a network that is **not** your host's:
+Check it from a network that is **not** your host's — a host usually can't reach its own
+funnel:
 
-- On your **phone with Wi-Fi off** (cellular), open `https://myapp-fe.your-tailnet.ts.net`.
-- Or from another machine:
+- On your **phone with Wi-Fi off** (so you're on cellular), open
+  `https://myapp-fe.your-tailnet.ts.net`.
+- Or from any other machine:
   ```bash
   curl -sSI https://myapp-fe.your-tailnet.ts.net | head -1
   ```
-  Expect `HTTP/2 200` (or your app's normal status — a `401/403` means the funnel
-  works and your app's own auth answered).
+  Expect `HTTP/2 200` — or your app's normal status. A `401/403` is still success: it
+  means the funnel reached your app and your app's own auth answered.
 
-If the cert isn't ready yet you may get a TLS error for a minute — see Troubleshooting.
+First request after setup may show a TLS error for up to a minute while the certificate
+provisions — wait and retry (see Troubleshooting).
 
 ---
 
-## Step 7 — Expose many services without burning your 3 slots
+## Step 8 — Host many services on one funnel slot
 
-You only get 3 public ports per node. Instead of spending one per service, funnel
-**one** port at a reverse proxy that path-routes to everything. Phoenix ships a
-`Caddyfile.example` for exactly this:
+You only get 3 public ports per node, so don't spend one per service. Funnel **one** port
+at a reverse proxy that path-routes to everything. Phoenix ships a `Caddyfile.example` for
+exactly this:
 
 ```bash
 cp compose/caddy/Caddyfile.example compose/caddy/Caddyfile
@@ -181,32 +257,24 @@ cp compose/caddy/Caddyfile.example compose/caddy/Caddyfile
 ./scripts/funnel-app.sh 8081 --port 443
 ```
 
-Now everything is public under one URL:
+Now everything is public under one hostname:
 
 ```
 https://<this-node>.<your-tailnet>.ts.net/kuma/
 https://<this-node>.<your-tailnet>.ts.net/ntfy/
 ```
 
-`funnel-app.sh` uses the **host** Tailscale daemon (not a sidecar), so it's the right
-tool for this single front-door proxy. Manage it:
+`funnel-app.sh` uses the **host** Tailscale daemon (not a sidecar) — the right tool for a
+single front-door proxy. Manage it:
 
 ```bash
 ./scripts/funnel-app.sh list        # show the 3 slots and what's on them
 ./scripts/funnel-app.sh off 443     # tear the front door down
 ```
 
-> **Tagged-node note:** if this host is tagged, the default ACL excludes it from Funnel
-> and `tailscale funnel` will hang. Fix it once:
-> ```bash
-> ./scripts/funnel-app.sh enable-acl
-> ```
-> (needs the OAuth client from step 4; it adds your tag to the `funnel` nodeAttr and
-> backs up your ACL first.)
-
 ---
 
-## Step 8 — Keep it alive across reboots and blips
+## Step 9 — Keep it alive across reboots
 
 Install the watchdog that restarts a dead sidecar (SSH-safe — it only ever
 `docker restart`s a sidecar, never the host daemon):
@@ -223,26 +291,26 @@ sudo systemctl enable --now phoenix-sidecar-watchdog.timer
 
 ## Troubleshooting
 
-**TLS / "certificate" error for the first minute.** Tailscale provisions the HTTPS cert
-on first request — wait 30–60s and retry. Confirm HTTPS Certificates is enabled (step 2).
+**`tailscale funnel` hangs, or "list of allowed nodes … does not include the one you are
+using".** Your funnel node is tagged and the ACL hasn't granted it Funnel — you skipped or
+mis-typed Step 3. Add your tag to the `funnel` `nodeAttrs` grant (or run
+`./scripts/funnel-app.sh enable-acl`), and make sure the key's tag (Step 4) matches.
 
-**`tailscale funnel` hangs / "list of allowed nodes … does not include the one you are using".**
-Your node is tagged and excluded from the default Funnel grant. Run
-`./scripts/funnel-app.sh enable-acl` once, or add the tag to the `funnel` nodeAttr in
-your ACL by hand.
+**TLS / "certificate" error for the first minute.** Tailscale provisions the HTTPS cert on
+first request — wait 30–60s and retry. Confirm **HTTPS Certificates** is on (Step 2).
 
-**"Funnel not available / not enabled".** Re-check the admin-console toggles in step 2
-(MagicDNS + HTTPS Certificates), and that your plan allows Funnel (the free plan does).
+**"Funnel not available / not enabled."** Re-check the Step 2 toggles (MagicDNS + HTTPS
+Certificates), and that your plan allows Funnel (the free plan does).
 
-**Sidecar won't join the tailnet.** Almost always a bad/expired auth key or a tag
-mismatch: the key's tag must equal your `TS_TAG`. Regenerate the key (step 4) and
-re-run the funnel command. Check the container: `docker logs myapp-tailscale-sidecar`.
+**Sidecar won't join the tailnet.** Almost always a bad/expired key or a tag mismatch: the
+key's tag must equal your `TS_TAG`. Regenerate the key (Step 4) and re-run. Inspect it:
+`docker logs myapp-tailscale-sidecar`.
 
-**It works from the host but not from my phone.** A host usually can't reach its own
-funnel (hairpin). Always test from a different network — that's the whole point of step 6.
+**It works from the host but not from my phone.** A host usually can't reach its own funnel
+(hairpin). Always test from a different network — that's the whole point of Step 7.
 
 **Slow first byte over cellular.** Funnel relays through Tailscale's DERP servers; if the
-nearest DERP is far from you, expect some added latency. Normal, not a fault.
+nearest one is far from you, expect some added latency. Normal, not a fault.
 
 **Tear everything down.** `./scripts/funnel-sidecar.sh off <name>` per service, and
 `./scripts/funnel-app.sh off <port>` for the host-daemon front door.

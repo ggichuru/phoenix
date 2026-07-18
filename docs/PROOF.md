@@ -30,19 +30,24 @@ missing prerequisites.
 **Host arch:** `aarch64`. **Auth:** a reusable+ephemeral tag'd key (revoked immediately
 after the test). **Origin:** throwaway `nginx:alpine` on host `:38090`.
 
-- Ran the shipped `scripts/funnel-sidecar.sh <name> host.docker.internal:38090`.
-- Sidecar container reached the origin (`sidecar -> origin: OK`) — confirms the
-  `host.docker.internal:host-gateway` wiring for host-published ports.
-- `tailscale funnel status` inside the sidecar: **`Funnel on`**, proxying `/` to the origin.
-- **External verification:** an independent fetch from **outside the host's network** of
-  the public `https://<name>-fe.<tailnet>.ts.net` URL returned the nginx **"Welcome to
-  nginx!"** page. This is the real proof — served publicly, off-network.
-- Torn down cleanly afterward (sidecar removed, ephemeral node auto-deprovisioned, key
-  revoked HTTP 200, temp state wiped).
+Both documented connection paths (tutorial Step 6) were exercised end-to-end, each with an
+**external** fetch (from outside the host's network) returning the nginx **"Welcome to
+nginx!"** page:
+
+- **Case A — host-port app** (`funnel-sidecar.sh myapp host.docker.internal:38090`, origin
+  published with `-p`): `sidecar -> origin: OK`, `Funnel on`, external fetch **200**.
+  Confirms the `host.docker.internal:host-gateway` wiring.
+- **Case B — container on a docker network** (`funnel-sidecar.sh cbdemo phoenixdemo-web:80
+  --network phoenixdemo-net`, no host port published): `sidecar -> container: OK`,
+  `Funnel on` proxying to the container name, external fetch served the page.
+
+Each run was torn down cleanly (sidecar removed, ephemeral node auto-deprovisioned, minted
+key revoked HTTP 200, temp state wiped).
 
 ### PROVEN (funnel)
 - The product's SSH-safe sidecar funnel produces a **live, publicly-reachable HTTPS URL**
-  end-to-end on a real tailnet, verified from an external vantage point.
+  end-to-end on a real tailnet, verified from an external vantage point — for **both** a
+  host-port app and a container-on-a-network app.
 
 ### NOT YET PROVEN (honest gaps)
 - **x86_64.** Only aarch64 has been run. Images used are multi-arch, but amd64 is
