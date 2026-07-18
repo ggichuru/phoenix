@@ -25,15 +25,29 @@ missing prerequisites.
 - `setup.sh` preflight is correct (fails closed with a clear message).
 - No author/host-specific identity in the tree.
 
+## 2026-07-18 — funnel public-URL path, end-to-end against a real tailnet
+
+**Host arch:** `aarch64`. **Auth:** a reusable+ephemeral tag'd key (revoked immediately
+after the test). **Origin:** throwaway `nginx:alpine` on host `:38090`.
+
+- Ran the shipped `scripts/funnel-sidecar.sh <name> host.docker.internal:38090`.
+- Sidecar container reached the origin (`sidecar -> origin: OK`) — confirms the
+  `host.docker.internal:host-gateway` wiring for host-published ports.
+- `tailscale funnel status` inside the sidecar: **`Funnel on`**, proxying `/` to the origin.
+- **External verification:** an independent fetch from **outside the host's network** of
+  the public `https://<name>-fe.<tailnet>.ts.net` URL returned the nginx **"Welcome to
+  nginx!"** page. This is the real proof — served publicly, off-network.
+- Torn down cleanly afterward (sidecar removed, ephemeral node auto-deprovisioned, key
+  revoked HTTP 200, temp state wiped).
+
+### PROVEN (funnel)
+- The product's SSH-safe sidecar funnel produces a **live, publicly-reachable HTTPS URL**
+  end-to-end on a real tailnet, verified from an external vantage point.
+
 ### NOT YET PROVEN (honest gaps)
-- **The funnel public-URL path** (`funnel-sidecar.sh` / `funnel-app.sh` producing a live
-  `https://…ts.net` reachable from off-network). This requires a real Tailscale account,
-  an auth key, and the admin-console Funnel + HTTPS toggles — human-gated. It has **not**
-  been executed against a real tailnet in this product form.
 - **x86_64.** Only aarch64 has been run. Images used are multi-arch, but amd64 is
   unverified.
-- **A physically separate host / VPS.** The clean-checkout run was on the author's box
-  (isolated project + clean config), not a different machine.
-
-To close the funnel gap: follow `docs/FUNNEL-TUTORIAL.md` on a host with a Tailscale
-account and capture the external `curl` of the printed URL here.
+- **A physically separate host / VPS.** Runs were on the author's box (isolated project +
+  clean config + a throwaway node), not a different machine.
+- **`funnel-app.sh` (host-daemon path)** and the OAuth-mint auth branch were not exercised
+  in this run (the sidecar path + pasted/minted-key branch were).

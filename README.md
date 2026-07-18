@@ -57,13 +57,15 @@ The one command you'll remember:
 ## Status
 
 > **Monitoring stack:** ✅ proven on **aarch64** from a clean checkout (Kuma, ntfy, and
-> the landing page all serve; `setup.sh` fails closed without Docker). See
-> [docs/PROOF.md](docs/PROOF.md).
+> the landing page all serve; `setup.sh` fails closed without Docker).
 >
-> **Funnel public-URL path:** ⏳ **not yet proven against a real tailnet** — it needs a
-> Tailscale account + the admin-console Funnel toggles (human-gated). **x86_64** and a
-> physically separate host are also still unverified. We don't claim a blanket "runs
-> anywhere" until those runs are recorded in PROOF.md.
+> **Funnel public-URL path:** ✅ proven end-to-end on a real tailnet — the SSH-safe
+> sidecar produced a live `https://…ts.net` URL that served an origin **verified from
+> outside the host's network**. See [docs/PROOF.md](docs/PROOF.md).
+>
+> **Still unverified (honest):** **x86_64** and a **physically separate host/VPS** (runs
+> were on the author's aarch64 box). We don't claim a blanket "runs anywhere" until those
+> are recorded too.
 
 ---
 
